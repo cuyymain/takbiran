@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Takbiran Meriah - L300 Cikande Edition</title>
+    
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #050510; font-family: 'Arial', sans-serif; color: #fff; }
+        #canvas-container { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; }
+        
+        #gatekeeper {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #1a2a4a 0%, #050510 100%);
+            z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; padding: 20px;
+        }
+
+        .btn-neon {
+            background: #ff0055; color: #fff; border: none; padding: 15px 40px;
+            font-size: 1.2rem; font-weight: bold; border-radius: 50px; cursor: pointer;
+            box-shadow: 0 0 20px #ff0055; transition: 0.3s; text-transform: uppercase;
+        }
+
+        .hud-bottom {
+            position: absolute; bottom: 30px; width: 100%; text-align: center;
+            z-index: 10; display: none;
+        }
+
+        #yt-monitor {
+            position: fixed; top: 15px; right: 15px; width: 160px; height: 90px;
+            border: 2px solid #00f2ff; border-radius: 10px; overflow: hidden;
+            display: none; background: #000; z-index: 100;
+        }
+
+        /* Teks Animasi Langit */
+        #sky-text {
+            position: absolute; top: 15%; width: 100%; text-align: center;
+            z-index: 5; pointer-events: none; display: none;
+            font-weight: 900; letter-spacing: 5px;
+            color: #fff; text-shadow: 0 0 10px #00f2ff, 0 0 20px #00f2ff;
+            animation: glowText 2s ease-in-out infinite alternate;
+        }
+
+        @keyframes glowText {
+            from { opacity: 0.5; transform: scale(1); }
+            to { opacity: 1; transform: scale(1.05); }
+        }
+
+        @media (max-width: 600px) {
+            h1 { font-size: 1.5rem; }
+            #sky-text { font-size: 1rem; top: 20%; }
+            #yt-monitor { width: 120px; height: 70px; top: 10px; right: 10px; }
+            .btn-neon { padding: 10px 25px; font-size: 1rem; }
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="sky-text">MOHON MAAF LAHIR DAN BATIN</div>
+
+    <div id="gatekeeper">
+        <h1 style="color: #00f2ff; font-weight: 900; text-shadow: 0 0 20px #00f2ff;">MALAM TAKBIRAN 2026</h1>
+        <p style="color: #ddd;">L300 Full Variasi - Suasana Desa Meriah</p>
+        <button class="btn-neon" onclick="startApp()">MASUK PARADE</button>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <div class="hud-bottom" id="ui-hud">
+        <button id="driveBtn" class="btn-neon" style="background: #00f2ff; color: #000; box-shadow: 0 0 15px #00f2ff;">GAS KONVOI</button>
+    </div>
+
+    <div id="yt-monitor">
+        <iframe id="yt-frame" width="100%" height="100%" 
+            src="https://www.youtube.com/embed/dKHOfONV6AA?enablejsapi=1&autoplay=0" 
+            frameborder="0">
+        </iframe>
+    </div>
+
+    <script>
+        let scene, camera, renderer, carGroup, wheels, roadElements = [], armPivot, isPlaying = false;
+        let audioCtx, hasHit = false;
+        let fireworks = []; 
+
+        function startApp() {
+            document.getElementById('gatekeeper').style.display = 'none';
+            document.getElementById('ui-hud').style.display = 'block';
+            document.getElementById('yt-monitor').style.display = 'block';
+            document.getElementById('sky-text').style.display = 'block';
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            init3D();
+        }
+
+        function init3D() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050515);
+            scene.fog = new THREE.Fog(0x050515, 10, 80);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+            camera.position.set(10, 6, 15);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            const ambient = new THREE.AmbientLight(0xffffff, 0.6); scene.add(ambient);
+            const moonLight = new THREE.DirectionalLight(0x88aaff, 1.2);
+            moonLight.position.set(-20, 30, 10); scene.add(moonLight);
+
+            createSky();
+            createEnvironment();
+            createL300();
+
+            camera.lookAt(0, 2, 0);
+            animate();
+        }
+
+        function createSky() {
+            const starGeo = new THREE.BufferGeometry();
+            const starCoords = [];
+            for(let i=0; i<2000; i++) {
+                starCoords.push((Math.random()-0.5)*200, Math.random()*100, (Math.random()-0.5)*200);
+            }
+            starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starCoords, 3));
+            const starMat = new THREE.PointsMaterial({color: 0xffffff, size: 0.1});
+            scene.add(new THREE.Points(starGeo, starMat));
+
+            const moon = new THREE.Mesh(
+                new THREE.SphereGeometry(2, 32, 32),
+                new THREE.MeshBasicMaterial({
+                    color: 0xffffaa,
+                    transparent: true,
+                    opacity: 0.9
+                })
+            );
+            moon.position.set(-35, 45, -60);
+            scene.add(moon);
+            
+            const moonGlow = new THREE.PointLight(0xffffaa, 0.5, 50);
+            moonGlow.position.set(-35, 45, -60);
+            scene.add(moonGlow);
+        }
+
+        function createFirework() {
+            const colors = [0xff0000, 0x00ff00, 0xff00ff, 0xffff00, 0x00ffff];
+            const color = colors[Math.floor(Math.random() * colors.length)];
+            const particleCount = 40;
+            const geo = new THREE.BufferGeometry();
+            const pos = [];
+            const vels = [];
+            
+            const origin = {
+                x: (Math.random() - 0.5) * 40,
+                y: 15 + Math.random() * 15,
+                z: -20 - Math.random() * 20
+            };
+
+            for(let i=0; i<particleCount; i++) {
+                pos.push(origin.x, origin.y, origin.z);
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.random() * Math.PI;
+                const speed = 0.2 + Math.random() * 0.3;
+                vels.push(
+                    Math.sin(phi) * Math.cos(theta) * speed,
+                    Math.sin(phi) * Math.sin(theta) * speed,
+                    Math.cos(phi) * speed
+                );
+            }
+            
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            const mat = new THREE.PointsMaterial({color: color, size: 0.2, transparent: true});
+            const points = new THREE.Points(geo, mat);
+            
+            scene.add(points);
+            fireworks.push({points, vels, life: 1.0});
+        }
+
+        function createEnvironment() {
+            const road = new THREE.Mesh(
+                new THREE.PlaneGeometry(25, 1000), 
+                new THREE.MeshStandardMaterial({color: 0x222222, roughness: 0.8})
+            );
+            road.rotation.x = -Math.PI/2;
+            scene.add(road);
+
+            for(let i = -20; i < 20; i++) {
+                const marker = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.5, 5),
+                    new THREE.MeshBasicMaterial({color: 0xffcc00})
+                );
+                marker.rotation.x = -Math.PI/2;
+                marker.position.set(0, 0.06, i * 15);
+                scene.add(marker);
+                roadElements.push(marker);
+            }
+
+            const curbL = new THREE.Mesh(new THREE.PlaneGeometry(2, 1000), new THREE.MeshStandardMaterial({color: 0x444444}));
+            curbL.rotation.x = -Math.PI/2; curbL.position.set(-13.5, 0.1, 0); scene.add(curbL);
+            const curbR = curbL.clone(); curbR.position.set(13.5, 0.1, 0); scene.add(curbR);
+
+            for(let i = -5; i < 15; i++) {
+                addBuilding(16, i * 25); 
+                addBuilding(-16, i * 25);
+                addWargaPinggir(13, i * 25 + 5);
+                addWargaPinggir(-13, i * 25 - 5);
+                if(i % 3 === 0) addMasjid(20, i * 25 - 10);
+            }
+        }
+
+        function addWargaPinggir(x, z) {
+            const wargaGroup = new THREE.Group();
+            const colors = [0xffaa00, 0x00aaff, 0xff5500, 0x55ff00, 0x8800ff];
+            for(let i=0; i<3; i++) {
+                const p = createPersonModel(colors[Math.floor(Math.random()*colors.length)]);
+                p.position.set((Math.random()-0.5)*2, 0, (Math.random()-0.5)*3);
+                p.rotation.y = x > 0 ? -Math.PI/2 : Math.PI/2;
+                wargaGroup.add(p);
+            }
+            wargaGroup.position.set(x, 0, z);
+            scene.add(wargaGroup);
+            roadElements.push(wargaGroup);
+        }
+
+        function createPersonModel(sarungColor) {
+            const p = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.9, 0.3), new THREE.MeshStandardMaterial({color: 0xffffff}));
+            body.position.y = 1.3;
+            const sarung = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.7, 0.35), new THREE.MeshStandardMaterial({color: sarungColor}));
+            sarung.position.y = 0.6;
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 12), new THREE.MeshStandardMaterial({color: 0xffccaa}));
+            head.position.y = 1.9;
+            const peci = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.15, 0.35), new THREE.MeshBasicMaterial({color: 0x000000}));
+            peci.position.y = 2.15;
+            p.add(body, sarung, head, peci);
+            return p;
+        }
+
+        function addBuilding(x, z) {
+            const group = new THREE.Group();
+            const h = 4 + Math.random() * 4;
+            const house = new THREE.Mesh(new THREE.BoxGeometry(6, h, 6), new THREE.MeshStandardMaterial({color: 0x444455}));
+            house.position.y = h/2;
+            const win = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({color: 0xffff00}));
+            win.position.set(0, h/2, 3.01);
+            group.add(house, win);
+            group.position.set(x, 0, z);
+            scene.add(group);
+            roadElements.push(group);
+        }
+
+        function addMasjid(x, z) {
+            const masjid = new THREE.Group();
+            const base = new THREE.Mesh(new THREE.BoxGeometry(10, 6, 10), new THREE.MeshStandardMaterial({color: 0xeeeeee}));
+            base.position.y = 3;
+            const dome = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 16, 0, Math.PI*2, 0, Math.PI/2), new THREE.MeshStandardMaterial({color: 0x00ff88, emissive: 0x00ff88, emissiveIntensity: 0.5}));
+            dome.position.y = 6;
+            masjid.add(base, dome);
+            masjid.position.set(x, 0, z);
+            scene.add(masjid);
+            roadElements.push(masjid);
+        }
+
+        function createL300() {
+            carGroup = new THREE.Group();
+            const bodyMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.2, metalness: 0.3});
+            const neonMat = new THREE.MeshBasicMaterial({color: 0x00f2ff});
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.2, 7), bodyMat);
+            body.position.y = 1; carGroup.add(body);
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.3, 1.8, 2.5), bodyMat);
+            cabin.position.set(0, 2.2, 2.2); carGroup.add(cabin);
+
+            const neonLid = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.1, 7.1), neonMat);
+            neonLid.position.y = 0.4; carGroup.add(neonLid);
+
+            wheels = [];
+            const wG = new THREE.CylinderGeometry(0.7, 0.7, 0.6, 16);
+            const wM = new THREE.MeshStandardMaterial({color: 0x111111});
+            [[-1.8, 0.7, 2.5], [1.8, 0.7, 2.5], [-1.8, 0.7, -2.5], [1.8, 0.7, -2.5]].forEach(p => {
+                const w = new THREE.Mesh(wG, wM);
+                w.rotation.z = Math.PI/2; w.position.set(p[0], p[1], p[2]);
+                wheels.push(w); carGroup.add(w);
+            });
+
+            const bedug = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 3, 12), new THREE.MeshStandardMaterial({color: 0x4a2a16}));
+            bedug.rotation.z = Math.PI/2; bedug.position.set(0, 2.2, -1.5); carGroup.add(bedug);
+
+            const skully = createPerson(0, -1.5, 0x00ff88); 
+            armPivot = new THREE.Group(); armPivot.position.set(0.4, 0.5, 0);
+            const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.8), new THREE.MeshStandardMaterial({color: 0xffffff}));
+            arm.position.y = -0.4; armPivot.add(arm);
+            skully.add(armPivot);
+
+            createPerson(-1.2, -2.5, 0xff0055);
+            createPerson(1.2, -2.5, 0xffaa00);
+
+            scene.add(carGroup);
+        }
+
+        function createPerson(x, z, sarungColor) {
+            const p = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1, 0.4), new THREE.MeshStandardMaterial({color: 0xffffff}));
+            body.position.y = 2.5;
+            const sarung = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.8, 0.45), new THREE.MeshStandardMaterial({color: sarungColor}));
+            sarung.position.y = 1.8;
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 16), new THREE.MeshStandardMaterial({color: 0xffccaa}));
+            head.position.y = 3.2;
+            const peci = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.2, 0.4), new THREE.MeshBasicMaterial({color: 0x000000}));
+            peci.position.y = 3.5;
+            p.add(body, sarung, head, peci);
+            p.position.set(x, 0, z);
+            carGroup.add(p);
+            return p;
+        }
+
+        function playBedugSound() {
+            if(!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.connect(g); g.connect(audioCtx.destination);
+            osc.frequency.setValueAtTime(100, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+            g.gain.setValueAtTime(1, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.5);
+            createFirework();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const t = Date.now() * 0.005;
+
+            if(isPlaying) {
+                roadElements.forEach(el => {
+                    el.position.z += 0.5;
+                    if(el.position.z > 30) el.position.z = -200;
+                });
+
+                wheels.forEach(w => w.rotation.x -= 0.2);
+                carGroup.position.y = 0.1 + Math.sin(t*10) * 0.05;
+
+                const hit = Math.sin(t*12);
+                armPivot.rotation.x = hit * 1.2;
+                if(hit < -0.9 && !hasHit) { playBedugSound(); hasHit = true; }
+                if(hit > 0) hasHit = false;
+            }
+
+            for(let i = fireworks.length - 1; i >= 0; i--) {
+                const f = fireworks[i];
+                f.life -= 0.015;
+                f.points.material.opacity = f.life;
+                const pos = f.points.geometry.attributes.position.array;
+                for(let j=0; j<pos.length; j+=3) {
+                    pos[j] += f.vels[j];
+                    pos[j+1] += f.vels[j+1];
+                    pos[j+2] += f.vels[j+2];
+                    f.vels[j+1] -= 0.005; 
+                }
+                f.points.geometry.attributes.position.needsUpdate = true;
+                if(f.life <= 0) {
+                    scene.remove(f.points);
+                    fireworks.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        document.getElementById('driveBtn').addEventListener('click', function() {
+            isPlaying = !isPlaying;
+            const iframe = document.getElementById('yt-frame');
+            const cmd = isPlaying ? 'playVideo' : 'pauseVideo';
+            iframe.contentWindow.postMessage(`{"event":"command","func":"${cmd}","args":""}`, '*');
+            this.innerText = isPlaying ? "STOP" : "GAS KONVOI";
+            this.style.background = isPlaying ? "#ff0055" : "#00f2ff";
+        });
+
+        window.addEventListener('resize', () => {
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            camera.aspect = window.innerWidth/window.innerHeight;
+            camera.updateProjectionMatrix();
+        });
+    </script>
+</body>
+</html>
